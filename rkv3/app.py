@@ -174,6 +174,8 @@ class Bus(QObject):
     notify = Signal(str)
     source_changed = Signal()
     update_available = Signal(str, str)
+    upd_progress = Signal(int, str)
+    upd_done = Signal(str, str)
     devices_ready = Signal(list)
     cut_error = Signal(str)
 
@@ -270,6 +272,9 @@ class MainWindow(QMainWindow):
         self.overlay = ScreenOverlay()
         self.bus.source_changed.connect(self._apply_source)
         self.bus.update_available.connect(self._show_update)
+        self.bus.upd_progress.connect(self._update_progress)
+        self.bus.upd_done.connect(self._update_finished)
+        self._upd_release, self._upd_url, self._upd_cancel, self._upd_dlg = None, "", False, None
         self.bus.devices_ready.connect(lambda c: setattr(self, "cards", c))
         self.bus.cut_error.connect(self._cut_failed)
         self._refresh_outputs()
@@ -729,6 +734,7 @@ class MainWindow(QMainWindow):
                 parts = [p for p in x.split("-")[0].split(".") if p.isdigit()]
                 return tuple(int(p) for p in (parts + ["0", "0", "0"])[:3])
             if tag and ver(tag) > ver(__version__):
+                self._upd_release = d
                 self.bus.update_available.emit(tag, d.get("html_url") or "")
         except Exception as e:
             log.info("update check: %s", e)
@@ -736,9 +742,86 @@ class MainWindow(QMainWindow):
     def _show_update(self, tag, url):
         self.btn_update.setText(f"  Új verzió: v{tag}")
         self.btn_update.setIcon(icon("export", "#ffffff", 16))
-        self.btn_update.setToolTip("Megnyitja a letöltési oldalt (GitHub)")
-        self.btn_update.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
+        self._upd_url = url
+        self.btn_update.setToolTip("Letölti a legfrissebb telepítőt, ellenőrzi, bezárja a programot és elindítja a telepítést.\n"
+                                   "A beállításaid és a profiljaid megmaradnak.")
+        self.btn_update.clicked.connect(self._start_update)
         self.btn_update.show()
+
+    # ------------------------------------------------------------------ frissítés egy gombbal
+    def _start_update(self):
+        rel = self._upd_release
+        if rel is None or not getattr(sys, "frozen", False):
+            QDesktopServices.openUrl(QUrl(self._upd_url))       # forrásból futtatva: csak a letöltési oldal
+            return
+        if self.rec.active:
+            QMessageBox.information(self, "Frissítés", "Felvétel folyamatban. Állítsd le, és utána frissíts.")
+            return
+        from . import updater
+        try:
+            assets = updater.pick_assets(rel)
+        except updater.UpdateError as e:
+            QMessageBox.warning(self, "Frissítés", str(e))
+            QDesktopServices.openUrl(QUrl(self._upd_url))
+            return
+        gb = sum(a["size"] for a in assets) / 1e9
+        tag = (rel.get("tag_name") or "").lstrip("vV")
+        if QMessageBox.question(
+                self, "Frissítés", f"Letöltöm a v{tag} telepítőt (kb. {gb:.1f} GB, {len(assets)} fájl), ellenőrzöm, "
+                "majd bezárom a programot és elindítom a telepítést.\nA beállításaid és a profiljaid megmaradnak.\n\nMehet?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
+            return
+        self._upd_cancel = False
+        dlg = QProgressDialog("Letöltés indul…", "Mégse", 0, 100, self)
+        dlg.setWindowTitle("Frissítés")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        dlg.canceled.connect(lambda: setattr(self, "_upd_cancel", True))
+        dlg.show()
+        self._upd_dlg = dlg
+
+        def work():
+            try:
+                def prog(done, total, name):
+                    self.bus.upd_progress.emit(int(done * 100 / max(1, total)), f"{name} · {done / 1e6:.0f} / {total / 1e6:.0f} MB")
+                exe = updater.run_all(rel, prog, lambda: self._upd_cancel)
+                self.bus.upd_done.emit(exe, "")
+            except Exception as e:
+                log.warning("update: %s", e)
+                self.bus.upd_done.emit("", str(e))
+        threading.Thread(target=work, daemon=True, name="update").start()
+
+    def _update_progress(self, pct, text):
+        if self._upd_dlg is not None:
+            self._upd_dlg.setValue(min(100, max(0, pct)))
+            self._upd_dlg.setLabelText(text)
+
+    def _update_finished(self, exe, err):
+        dlg, self._upd_dlg = self._upd_dlg, None
+        if dlg is not None:
+            dlg.close()
+        if err:
+            if self._upd_cancel:
+                return
+            if QMessageBox.question(self, "Frissítés", f"{err}\n\nMegnyissam a letöltési oldalt, hogy kézzel töltsd le?",
+                                    QMessageBox.Yes | QMessageBox.No) == QMessageBox.Yes:
+                QDesktopServices.openUrl(QUrl(self._upd_url))
+            return
+        import subprocess
+        from . import updater
+        try:
+            script = updater.launcher_script(exe)
+            subprocess.Popen(["cmd", "/c", script], close_fds=True, cwd=os.path.dirname(exe),
+                             creationflags=0x00000008 | 0x00000200 | 0x08000000)   # DETACHED | NEW_GROUP | NO_WINDOW
+        except Exception as e:
+            QMessageBox.warning(self, "Frissítés", f"A letöltés kész, de a telepítőt nem tudtam elindítani: {e}\n"
+                                f"Indítsd el kézzel: {exe}")
+            return
+        QMessageBox.information(self, "Frissítés", "A letöltés kész és ellenőrzött. A program most bezárul, és "
+                                "pár másodperc múlva elindul a telepítő.")
+        self.close()
 
     def _on_video(self, frame):
         self.last_frame = frame

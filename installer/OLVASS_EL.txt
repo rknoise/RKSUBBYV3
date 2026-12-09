@@ -10,7 +10,7 @@ TELEPÍTÉS (minden az egyben)
   Benne van minden: a program, Python, Qt, FFmpeg/PyAV, SDL2, NVENC kódoló, faster-whisper,
   az NVIDIA CUDA-könyvtárak ÉS a beszédfelismerő modell (distil-large-v3) – semmit nem kell letölteni.
   Eltávolítás: Gépház › Alkalmazások › rksubby V3.
-  Frissítés: ha új kiadás jelenik meg a GitHubon, a program fejlécében megjelenik az „Új verzió” gomb.
+  Frissítés: ha új kiadás jelenik meg a GitHubon, a program fejlécében megjelenik az „Új verzió” gomb (a 3.2.2-től egy kattintással letölti és elindítja a telepítőt).
 
 AMI KELL HOZZÁ (nem csomagolható)
   • Xbox-hoz: capture kártya illesztőprogrammal (pl. AVerMedia Live Gamer 4K / GC573 – a gyártó oldaláról).
@@ -50,6 +50,8 @@ CAPTURE KÁRTYA NÉLKÜL: XBOX / PLAYSTATION TÁVOLI JÁTÉKKAL – új a 3.2.1-
   • A beszélő neve (pl. „BOO B1E”) és a feliratól külön álló szöveg (autó rendszáma, tábla) már nem kerül
     be a feliratba, és nem fordítódik le.
   • Teljes képernyőn a kezelősáv (felvétel, hangerő, stb.) előjön, ha az egeret a képernyő tetejére húzod.
+  • Frissítés egy gombbal: ha új kiadás van, a fejléc „Új verzió” gombja letölti a telepítőt (3 fájl, ellenőrzéssel),
+    bezárja a programot és elindítja a telepítést. A beállításaid megmaradnak.
   • Képfolyam-diagnosztika: ha a kép néha megakad, vidd az egeret az alsó sáv „fps” feliratára. Megmutatja,
     hogy a jelből (Xbox / HDMI / kártya) hiányoznak-e képkockák, vagy a gépen / a programban akad meg valami.
 

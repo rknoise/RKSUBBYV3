@@ -31,6 +31,7 @@ Az rksubby **3.2** már nem csak hallás után feliratoz. Ha a képernyő alsó,
 - **Az angol felirat letakarható:** a program megméri, hol látszik az angol felirat a képen, és ugyanoda fekete háttérrel, sárga betűvel teszi a magyart, követve a helyét. Beállítások › Felirat › „Az angol felirat letakarása…” (felirat-OCR kell hozzá, alapból ki van kapcsolva).
 - **Nem kerül be a beszélő neve és a rendszám:** a név (pl. „BOO B1E”) és a feliratól külön álló szöveg már nem lesz felirat.
 - **Kezelősáv teljes képernyőn:** húzd az egeret a képernyő tetejére, és előjön a felvétel, a felirat és a hangerő gombja, nem kell kilépned a teljes képernyőből.
+- **Frissítés egy gombbal:** ha új kiadás jelenik meg, a fejlécben az „Új verzió” gomb letölti a legfrissebb telepítőt (ellenőrzéssel, megszakadás után folytatva), bezárja a programot és elindítja a telepítést. A beállításaid megmaradnak.
 - **Képfolyam-diagnosztika:** ha a kép néha megakad, vidd az egeret az alsó sávban a „fps” feliratra: megmutatja, hogy a jelből (Xbox / HDMI / kártya) hiányoznak-e képkockák, vagy a gépen / a programban akad meg valami. A részletek a naplóba is kerülnek.
 <p align="center"><sub>Két mondat egyszerre: felül halványan a régi (már olvasott) mondat, alul élesen az új. Röviddel utána a régi eltűnik.</sub></p>
 
