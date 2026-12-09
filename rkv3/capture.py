@@ -461,6 +461,110 @@ class Recorder:
 
 
 # ---------------------------------------------------------------- live capture
+
+class StreamHealth:
+    """Képfolyam-egészség. Szétválasztja, hogy a megakadás a JELBŐL (Xbox / HDMI / capture kártya: hiányzó
+    képkockák az időbélyegekben) vagy a PROGRAMBÓL / GÉPBŐL jön (a képkockák késve érkeznek, a megjelenítés
+    vagy a kezelőfelület megakad). Szálbiztos, olcsó (néhány összehasonlítás képkockánként)."""
+
+    def __init__(self, fps: float = 60.0):
+        self._lock = threading.Lock()
+        self.interval = 1.0 / max(1.0, float(fps))
+        self.total = self._new()
+        self.win = self._new()
+        self.t_report = time.monotonic()
+        self.last_pts = None
+        self.last_wall = None
+        self.last_present = None
+
+    @staticmethod
+    def _new():
+        return {"frames": 0, "src_gaps": 0, "src_missing": 0, "src_max": 0.0, "arr_stalls": 0, "arr_max": 0.0,
+                "pres_stalls": 0, "pres_max": 0.0, "ui_stalls": 0, "ui_max": 0.0}
+
+    def _thr(self) -> float:
+        return max(0.05, 3 * self.interval)
+
+    def _bump(self, key, val=1, mx=None, mxkey=None):
+        for d in (self.total, self.win):
+            d[key] += val
+            if mxkey is not None and mx is not None and mx > d[mxkey]:
+                d[mxkey] = mx
+
+    def feed(self, pts, wall: float):
+        """Egy beérkezett képkocka: pts = a kártya időbélyege (mp), wall = a gép órája (mp)."""
+        with self._lock:
+            self._bump("frames")
+            src_gap = False
+            if pts is not None and self.last_pts is not None:
+                dp = pts - self.last_pts
+                if dp > 1.5 * self.interval:
+                    src_gap = True
+                    self._bump("src_gaps")
+                    self._bump("src_missing", max(1, round(dp / self.interval) - 1), dp, "src_max")
+            if self.last_wall is not None and not src_gap:
+                dw = wall - self.last_wall
+                if dw > self._thr():
+                    self._bump("arr_stalls", 1, dw, "arr_max")
+            self.last_pts, self.last_wall = pts, wall
+
+    def present(self, wall: float):
+        """A kép kirajzolva a képernyőre (a kezelőfelület szálán)."""
+        with self._lock:
+            if self.last_present is not None and self.last_wall is not None and wall - self.last_wall < 0.2:
+                gap = wall - self.last_present
+                if gap > self._thr():
+                    self._bump("pres_stalls", 1, gap, "pres_max")
+            self.last_present = wall
+
+    def ui_stall(self, late: float):
+        """A kezelőfelület szála `late` másodpercet késett (valami blokkolta)."""
+        if late > 0.05:
+            with self._lock:
+                self._bump("ui_stalls", 1, late, "ui_max")
+
+    @staticmethod
+    def _ms(x):
+        return f"{x * 1000:.0f} ms"
+
+    def text(self, d=None) -> str:
+        with self._lock:
+            d = dict(d or self.total)
+        out = [f"Jel (kártya): {d['src_missing']} hiányzó képkocka" + (f", leghosszabb kiesés {self._ms(d['src_max'])}" if d["src_gaps"] else "")]
+        out.append(f"Gép: {d['arr_stalls']} késve érkező kocka" + (f" (max {self._ms(d['arr_max'])})" if d["arr_stalls"] else ""))
+        out.append(f"Megjelenítés: {d['pres_stalls']} megakadás" + (f" (max {self._ms(d['pres_max'])})" if d["pres_stalls"] else ""))
+        out.append(f"Kezelőfelület: {d['ui_stalls']} blokkolás" + (f" (max {self._ms(d['ui_max'])})" if d["ui_stalls"] else ""))
+        return "\n".join(out)
+
+    def verdict(self, d=None) -> str:
+        with self._lock:
+            d = dict(d or self.total)
+        pc = d["arr_stalls"] + d["pres_stalls"] + d["ui_stalls"]
+        if d["frames"] < 120:
+            return "még kevés adat"
+        if d["src_missing"] == 0 and pc == 0:
+            return "rendben: a jel és a program is egyenletes"
+        if d["src_missing"] > 0 and pc == 0:
+            return "a jelből hiányoznak képkockák (Xbox / HDMI-kábel / kártya), a program rendben"
+        if d["src_missing"] == 0:
+            return "a jel egyenletes, a megakadás a programban / a gépen van"
+        return "mindkettő előfordul: hiányzó képkockák a jelben ÉS megakadás a gépen"
+
+    def maybe_log(self, log, every: float = 30.0):
+        """Ha az utolsó `every` másodpercben volt rendellenesség, naplózza (és nullázza az ablakot)."""
+        now = time.monotonic()
+        if now - self.t_report < every:
+            return
+        self.t_report = now
+        with self._lock:
+            d, self.win = self.win, self._new()
+        if d["src_missing"] or d["arr_stalls"] or d["pres_stalls"] or d["ui_stalls"]:
+            log.info("képfolyam (%d kocka): jel: %d hiányzó (max %.0f ms) · gép: %d késés (max %.0f ms) · "
+                     "megjelenítés: %d (max %.0f ms) · felület: %d (max %.0f ms)", d["frames"], d["src_missing"],
+                     d["src_max"] * 1000, d["arr_stalls"], d["arr_max"] * 1000, d["pres_stalls"], d["pres_max"] * 1000,
+                     d["ui_stalls"], d["ui_max"] * 1000)
+
+
 class Capture:
     """Single DirectShow session (video+audio of the card). Delivers frames to the preview
     slot, the audio sink and the recorder. Watches for signal loss / no-signal slate."""
@@ -472,6 +576,7 @@ class Capture:
         self.nosignal = fmt.get("nosignal", False)
         self.signal_event = threading.Event()  # set when re-detection is needed
         self.fps_in = 0.0
+        self.health = StreamHealth(fmt.get("fps", 60))
         self.last_frame_wall = time.perf_counter()
         self.error: str | None = None
         self.sample_rate = 48000
@@ -519,6 +624,7 @@ class Capture:
                             self.fps_in = n_win / (now - t_win)
                             t_win, n_win = now, 0
                         t = frame.time
+                        self.health.feed(t, now)
                         self.on_video(frame)
                         self.rec.push("v", frame, t)
                         if _matcher and n % 30 == 0:

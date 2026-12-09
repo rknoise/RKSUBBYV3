@@ -26,16 +26,17 @@ class ScreenOverlay(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.img = None
+        self.pos = None
         self.bottom = 40
 
     def place(self, screen, bottom_px):
         g = screen.geometry()
-        h = int(g.height() * 0.45)
-        self.setGeometry(g.x(), g.y() + g.height() - h, g.width(), h)
+        self.setGeometry(g)          # teljes monitor (átlátszó, az egér átmegy rajta): a letakaró felirat bárhol lehet
         self.bottom = bottom_px
 
-    def set_image(self, img):
+    def set_image(self, img, pos=None):
         self.img = img
+        self.pos = pos               # None: alul középen; (x, y): a monitor képpontjában a bal felső sarok
         self.update()
 
     def paintEvent(self, e):
@@ -44,7 +45,11 @@ class ScreenOverlay(QWidget):
         p = QPainter(self)
         dpr = self.devicePixelRatioF() or 1.0
         iw, ih = self.img.width() / dpr, self.img.height() / dpr
-        p.drawImage(int((self.width() - iw) / 2), int(self.height() - self.bottom / dpr - ih),
+        if self.pos is not None:
+            ox, oy = int(self.pos[0] / dpr), int(self.pos[1] / dpr)
+        else:
+            ox, oy = int((self.width() - iw) / 2), int(self.height() - self.bottom / dpr - ih)
+        p.drawImage(ox, oy,
                     self.img.scaled(int(iw), int(ih), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
                     if dpr != 1.0 else self.img)
         p.end()
@@ -75,6 +80,7 @@ class VideoWidget(QWidget):
         self.tex_size = None
         self.tex_fmt = None
         self.last_frame_t = 0.0
+        self.health = None              # capture.StreamHealth: a megjelenítés megakadásainak mérése
         self.presented = 0
         self.fps = 0.0
         self._fps_n, self._fps_t = 0, time.perf_counter()
@@ -145,6 +151,9 @@ class VideoWidget(QWidget):
         self._upload(frame)
         self.last_frame_t = time.monotonic()
         self._present()
+        h = self.health
+        if h is not None:
+            h.present(time.perf_counter())
         self._fps_n += 1
         now = time.perf_counter()
         if now - self._fps_t >= 1.0:
@@ -211,7 +220,7 @@ class VideoWidget(QWidget):
         sdl2.SDL_SetTextureBlendMode(tex, sdl2.SDL_BLENDMODE_BLEND)
         return tex
 
-    def set_subtitle_image(self, img: QImage | None, video_size, bottom_px):
+    def set_subtitle_image(self, img: QImage | None, video_size, bottom_px, pos=None):
         if self.ren is None:
             return
         if self._sub_tex is not None:
@@ -222,6 +231,8 @@ class VideoWidget(QWidget):
         vw, vh = video_size
         x = (vw - img.width()) // 2
         y = vh - bottom_px - img.height()
+        if pos is not None:
+            x, y = int(pos[0]), int(pos[1])
         self._sub_tex = self._texture_from_qimage(img)
         self._sub_rect = sdl2.SDL_Rect(x, y, img.width(), img.height())
 
@@ -344,3 +355,56 @@ def render_subtitle(lines, partial, style, video_h, video_w):
         p.drawPath(path)
     p.end()
     return img
+
+
+def render_cover(lines, rect, style, video_h, video_w):
+    """Az angol képernyőfelirat letakarása: fekete háttér pontosan az OCR által látott felirat helyén, rajta a magyar
+    szöveg (alapból sárga). rect: (x0, y0, x1, y1, sormagasság) a képkocka 0..1 arányában.
+    Visszaad: (QImage, x, y) a képkocka képpontjában, vagy None. Ha a magyar szöveg hosszabb, a doboz felfelé nő."""
+    if not lines or not rect:
+        return None
+    text = (lines[-1].get("hu") or "").strip()
+    if not text:
+        return None
+    fx0, fy0, fx1, fy1, frh = rect
+    scale = video_h / 1080.0
+    rx0, ry0, rx1, ry1 = fx0 * video_w, fy0 * video_h, fx1 * video_w, fy1 * video_h
+    row_h = max(10.0, frh * video_h)
+    fs = int(max(16 * scale, min(float(style.get("font_size", 40)) * scale, row_h * 1.25)))
+    font = QFont(style.get("font", "Segoe UI"), 1)
+    font.setPixelSize(fs)
+    font.setBold(True)
+    fm = QFontMetrics(font)
+    pad = max(4, int(10 * scale))
+    max_w = int(min(video_w - 2 * pad, max(rx1 - rx0 + 2 * pad, video_w * 0.5)))
+    rows, cur = [], ""
+    for wd in text.split():
+        t = (cur + " " + wd).strip()
+        if fm.horizontalAdvance(t) > max_w - 2 * pad and cur:
+            rows.append(cur)
+            cur = wd
+        else:
+            cur = t
+    if cur:
+        rows.append(cur)
+    text_w = max(fm.horizontalAdvance(t) for t in rows)
+    text_h = fm.height() * len(rows)
+    box_w = int(max(rx1 - rx0 + 2 * pad, text_w + 2 * pad))
+    box_h = int(max(ry1 - ry0 + 2 * pad, text_h + 2 * pad))
+    bx = int(min(max(0, (rx0 + rx1) / 2 - box_w / 2), max(0, video_w - box_w)))
+    by = int(min(max(0, ry1 + pad - box_h), max(0, video_h - box_h)))
+    img = QImage(box_w, box_h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(0, 0, 0, 255))
+    p.drawRoundedRect(0, 0, box_w, box_h, 4 * scale, 4 * scale)
+    p.setFont(font)
+    p.setPen(QColor(style.get("cover_color", "#ffe600")))
+    y0 = (box_h - text_h) / 2
+    for i, t in enumerate(rows):
+        p.drawText(0, int(y0 + i * fm.height()), box_w, fm.height(), Qt.AlignHCenter | Qt.AlignVCenter, t)
+    p.end()
+    return img, bx, by

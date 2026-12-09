@@ -51,6 +51,7 @@ class Engine:
         self.source_factory = None   # V3: fn(on_audio) -> hangforrás (a rögzítő hangja); None = ffmpeg/hangkártya
         self.monitor_enabled = True  # V3-ban a hangot a lejátszó szólaltatja meg, nem az AudioMonitor
         self.capture = self.translator = self.subtitler = self.monitor = None
+        self.cover = (None, 0.0)        # az OCR által látott felirat helye (a képkocka arányában) és ideje
         self.ocr = self.fusion = None   # a képernyőfelirat-olvasó (subocr) és a hang-OCR összehangoló, élő módban
         self._asr = None
         self._asr_req = None
@@ -262,8 +263,12 @@ class Engine:
             display_q.put(final_item(ref.en, fut, ref.start_t, 0.0, ref))
 
         ocr = SubtitleOcr(self.cfg, fusion, emit, log=self.log)
+        ocr.on_geom = self._on_cover_geom
         ocr.set_roi(load_roi(self.cfg.profile))
         return ocr
+
+    def _on_cover_geom(self, rect):
+        self.cover = (rect, time.monotonic())
 
     def reload_ocr(self):
         """Új felirat-hely vagy játékprofil után: az olvasó az új téglalapot használja, újraindítás nélkül."""

@@ -281,6 +281,12 @@ class SettingsDialog(QDialog):
         self.scroll_bg = QCheckBox("Több mondatnál: a régi halványul és hamar eltűnik, az új éles")
         self.scroll_bg.setChecked(bool(st.get("dim_old", True)))
         form.addRow("", self.scroll_bg)
+        self.cover_en = QCheckBox("Az angol felirat letakarása: fekete háttér a képernyőfelirat helyén, rajta a magyar")
+        self.cover_en.setChecked(bool(st.get("cover_en", False)))
+        self.cover_en.setToolTip("A felirat-OCR (F6) leolvassa, hol van az angol felirat a képen, és a magyar szöveg "
+                                 "fekete háttérrel pontosan oda kerül, követi a helyét. Felirat-OCR nélkül nincs hatása.")
+        self.cover_color = ColorButton(st.get("cover_color", "#ffe600"))
+        form.addRow("", _row(self.cover_en, QLabel("szín:"), self.cover_color))
         self.max_lines = QSpinBox()
         self.max_lines.setRange(1, 4)
         self.max_lines.setValue(c.max_lines)
@@ -549,7 +555,8 @@ class SettingsDialog(QDialog):
         style = dict(self.cfg.style)
         style.update(font_size=self.font_size.value(), color=self.color.color, en_color=self.en_color.color,
                      box=self.box.isChecked(), box_opacity=self.box_op.value() / 100.0, bottom=self.bottom.value(),
-                     max_width=self.max_width.value(), dim_old=self.scroll_bg.isChecked())
+                     max_width=self.max_width.value(), dim_old=self.scroll_bg.isChecked(),
+                     cover_en=self.cover_en.isChecked(), cover_color=self.cover_color.color)
         return {
             "translator": tr, "translate_fallback": self.fallback.isChecked(),
             "deepl_formality": self.formality.currentData(), "deepl_glossary": self.glossary.isChecked(),

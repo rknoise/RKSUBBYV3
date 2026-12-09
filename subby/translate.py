@@ -53,16 +53,56 @@ class _ThreadLocalSession:
 # Ollama
 # -----------------------------------------------------------------------------
 
-def ollama_status(url, model):
-    """(fut-e az Ollama, használható modell neve vagy None)"""
-    try:
-        import requests
+def _start_ollama(log=None):
+    """Ha az Ollama nincs elindítva, háttérben elindítja (ablak nélkül)."""
+    import os
+    import shutil
+    import subprocess
 
-        r = requests.get(url.rstrip("/") + "/api/tags", timeout=0.7)
-        r.raise_for_status()
-        names = [m.get("name", "") for m in r.json().get("models", [])]
+    exe = shutil.which("ollama")
+    if not exe:
+        for p in (os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"),
+                  r"C:\Program Files\Ollama\ollama.exe"):
+            if os.path.exists(p):
+                exe = p
+                break
+    if not exe:
+        return False
+    try:
+        flags = 0x08000000 | 0x00000008   # CREATE_NO_WINDOW | DETACHED_PROCESS
+        subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, creationflags=flags)
+        if log:
+            log("[fordító] Az Ollama nem futott, elindítom...")
+        return True
     except Exception:
-        return False, None
+        return False
+
+
+def _ollama_names(url, timeout):
+    import requests
+
+    r = requests.get(url.rstrip("/") + "/api/tags", timeout=timeout)
+    r.raise_for_status()
+    return [m.get("name", "") for m in r.json().get("models", [])]
+
+
+def ollama_status(url, model, autostart=True, log=None):
+    """(fut-e az Ollama, használható modell neve vagy None). Ha nem fut, elindítja és megvárja."""
+    try:
+        names = _ollama_names(url, 2.0)
+    except Exception:
+        names = None
+        if autostart and _start_ollama(log):
+            for _ in range(20):   # legfeljebb ~12 mp
+                time.sleep(0.6)
+                try:
+                    names = _ollama_names(url, 2.0)
+                    break
+                except Exception:
+                    continue
+        if names is None:
+            return False, None
     want = model if ":" in model else model + ":latest"
     if want in names:
         return True, want
@@ -254,11 +294,10 @@ def build_chain(cfg, profile=None, deepl_key="", glossary_id=None, log=print):
                         "addig a tartalék fordító megy")
                 continue
             if k == "ollama":
-                running, model = ollama_status(cfg.ollama_url, cfg.ollama_model)
+                running, model = ollama_status(cfg.ollama_url, cfg.ollama_model, log=log)
                 if not model:
-                    if kind == "ollama":
-                        log("[fordító] Ollama: " + ("fut, de nincs letöltve fordítómodell: ollama pull "
-                                                    "translategemma:12b" if running else "nem fut."))
+                    log("[fordító] Ollama: " + ("fut, de nincs letöltve fordítómodell (ollama pull translategemma:12b)"
+                                                if running else "nem érhető el, nem indult el."))
                     continue
                 chain.append((f"ollama ({model})", make_backend("ollama", cfg, profile, ollama_model=model)))
                 continue
@@ -391,6 +430,8 @@ class Translator:
             except Exception as e:
                 with self.lock:
                     wait = self.backoff.get(name, 30.0)
+                    if "(456)" in str(e):
+                        wait = 3600.0   # elfogyott a havi keret: ne zaklassa percenként
                     self.down_until[name] = time.monotonic() + wait
                     self.backoff[name] = min(300.0, wait * 2)
                     self.stats["failures"] += 1

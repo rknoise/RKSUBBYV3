@@ -34,7 +34,7 @@ log = logging.getLogger("rksubby")
 
 import sdl2  # noqa: E402
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import (QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QImage,  # noqa: E402
+from PySide6.QtGui import (QCursor, QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QImage,  # noqa: E402
                            QKeySequence, QPixmap, QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,  # noqa: E402
@@ -49,9 +49,10 @@ from . import __version__  # noqa: E402
 from . import capture  # noqa: E402
 from . import cutscene  # noqa: E402
 from . import desktop  # noqa: E402
+from . import diag  # noqa: E402
 from .icons import icon  # noqa: E402
 from .theme import QSS  # noqa: E402
-from .video import ScreenOverlay, VideoWidget, render_subtitle  # noqa: E402
+from .video import ScreenOverlay, VideoWidget, render_cover, render_subtitle  # noqa: E402
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 INSTANCE_KEY = "rksubby-v3-instance"
@@ -258,6 +259,10 @@ class MainWindow(QMainWindow):
         self.volume = float(self.cfg.monitor_volume)
         self.muted = not self.cfg.monitor_audio
         self.fullscreen = False
+        self._fs_bar = None                 # teljes képernyőn: a kezelősáv a képernyő tetejére húzott egérrel jön elő
+        self._fs_shown = False
+        self._fs_leave = 0.0
+        self.t_fs = QTimer(self, interval=80, timeout=self._fs_hover_tick)
         self.server = None
         self.logo_img = QImage(os.path.join(ASSETS, "logo512.png"))
         capture.set_nosignal_ref(os.path.join(ASSETS, "nosignal_sig.npy"))
@@ -276,6 +281,10 @@ class MainWindow(QMainWindow):
         self.t_house.start(1000)
         self.t_ui = QTimer(self, timeout=self._ui_tick)
         self.t_ui.start(250)
+        self._lag_last = time.perf_counter()
+        self.t_lag = QTimer(self, interval=25, timeout=self._lag_tick)   # a kezelőfelület szálának késését méri
+        self.t_lag.start()
+        self.wd = diag.UiWatchdog(threading.main_thread().ident, log)     # naplózza, mi blokkolja a felületet
         self.t_subs = QTimer(self, timeout=self._subs_tick)
         self.t_subs.start(40)
         QTimer.singleShot(400, self.restart_pipeline)
@@ -292,6 +301,7 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(14, 10, 14, 8)
         outer.setSpacing(14)
         main = QVBoxLayout()
+        self._main_layout = main
         main.setSpacing(10)
         outer.addLayout(main, 1)
 
@@ -592,6 +602,7 @@ class MainWindow(QMainWindow):
         self.fmt = fmt
         self._stalled = False
         cap = capture.Capture(self.dev, fmt, self._on_video, self._on_audio, self.fan)
+        self.video.health = cap.health
         cap.start()
         self.cap, self.src = cap, "card"
         self.state = "nosignal" if fmt.get("nosignal") else "run"
@@ -1149,6 +1160,10 @@ class MainWindow(QMainWindow):
         # fps
         cap = self.cap
         self.lbl_fps.setText(f"{self.video.fps:.0f} fps" if self.video.has_video() else "")
+        h = self.video.health
+        if h is not None:
+            self.lbl_fps.setToolTip("Képfolyam-diagnosztika (a program indítása óta)\n" + h.text() + "\n→ " + h.verdict())
+            h.maybe_log(log)
         self.lbl_right.setText(
             (f"Kártya: {cap.fps_in:.0f} fps · előnézet: {self.video.fps:.0f} fps · " if cap else "")
             + (f"kódoló: {getattr(rec, 'encoder_name', '')} · " if rec.active else "")
@@ -1239,23 +1254,32 @@ class MainWindow(QMainWindow):
     def _subs_tick(self):
         v = self.sink.version
         style = self.cfg.style
+        cov = None
+        if style.get("cover_en") and self.engine.ocr is not None:
+            crect, cts = self.engine.cover
+            if crect and time.monotonic() - cts < 0.8:      # az OCR épp látja az angol feliratot
+                cov = tuple(round(x, 3) for x in crect)
         key = (v, self.cfg.subs_on_video, tuple(sorted(style.items())), self.video.tex_size, self.cfg.max_lines,
-               self.src, self.cfg.desktop_overlay)
+               self.src, self.cfg.desktop_overlay, cov)
         if key == self._sub_key:
             return
         self._sub_key = key
         st = self.sink.state()
         # A felirat mindig a program lejátszófelületén jelenik meg (kártya és asztali mód is),
         # így az ablakkal együtt mozog. Asztali módban kérhető mellé a képernyő alján lévő sáv is.
-        img = None
+        img, pos = None, None
         if self.cfg.subs_on_video and self.video.tex_size and self.video.tex_fmt:
             vw, vh = self.video.tex_size
-            img = render_subtitle(st["lines"], st["partial"], style, vh, vw)
-            self.video.set_subtitle_image(img, (vw, vh), int(style.get("bottom", 40) * vh / 1080))
+            res = render_cover(st["lines"], cov, style, vh, vw) if cov else None
+            if res is not None:                 # fekete háttér az angol felirat helyén, rajta a magyar
+                img, pos = res[0], (res[1], res[2])
+            else:
+                img = render_subtitle(st["lines"], st["partial"], style, vh, vw)
+            self.video.set_subtitle_image(img, (vw, vh), int(style.get("bottom", 40) * vh / 1080), pos)
         else:
             self.video.set_subtitle_image(None, (1, 1), 0)
         if self.src == "desktop" and self.cfg.desktop_overlay:
-            self.overlay.set_image(img)
+            self.overlay.set_image(img, pos)
         hist = self.sink.history_list(40)
         hkey = (len(hist), hist[-1]["t"] + hist[-1]["hu"] if hist else "")
         if hkey != self._hist_n:
@@ -1523,8 +1547,9 @@ class MainWindow(QMainWindow):
     def toggle_fullscreen(self):
         self.fullscreen = not self.fullscreen
         fs = self.fullscreen
-        for w in (self.header, self.cbar, self.statusBar()):
+        for w in (self.header, self.statusBar()):
             w.setVisible(not fs)
+        self._fs_bar_attach(fs)
         self.side.setVisible(not fs and self.cfg.side_panel)
         self.centralWidget().layout().setContentsMargins(*((0, 0, 0, 0) if fs else (14, 10, 14, 8)))
         self.vframe.setStyleSheet("QFrame#VideoFrame { border: none; border-radius: 0; }" if fs else "")
@@ -1533,6 +1558,67 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
         else:
             self.showMaximized() if getattr(self, "_was_max", False) else self.showNormal()
+
+    # ------------------------------------------------------------------ kezelősáv teljes képernyőn
+    def _fs_bar_attach(self, fs):
+        """Teljes képernyőn a kezelősáv külön, mindig felül lévő ablakba kerül (a videó natív ablaka nem takarja el),
+        és csak akkor látszik, ha az egeret a képernyő tetejére húzod. Kilépéskor visszakerül a helyére."""
+        if fs:
+            if self._fs_bar is None:
+                bar = QWidget(self, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+                bar.setAttribute(Qt.WA_ShowWithoutActivating)
+                bar.setAttribute(Qt.WA_TranslucentBackground)
+                lay = QVBoxLayout(bar)
+                lay.setContentsMargins(0, 0, 0, 0)
+                self._fs_bar = bar
+            self._main_layout.removeWidget(self.cbar)
+            self._fs_bar.layout().addWidget(self.cbar)
+            self.cbar.show()
+            self._fs_bar.hide()
+            self._fs_shown = False
+            self.t_fs.start()
+        else:
+            self.t_fs.stop()
+            if self._fs_bar is not None:
+                self._fs_bar.hide()
+                self._fs_bar.layout().removeWidget(self.cbar)
+            self._main_layout.addWidget(self.cbar)
+            self.cbar.show()
+            self._fs_shown = False
+
+    def _lag_tick(self):
+        now = time.perf_counter()
+        self.wd.beat(now)
+        late = now - self._lag_last - 0.025
+        self._lag_last = now
+        h = self.video.health
+        if h is not None and late > 0.05:
+            h.ui_stall(late)
+
+    def _fs_hover_tick(self):
+        bar = self._fs_bar
+        if not self.fullscreen or bar is None:
+            return
+        pos = QCursor.pos()
+        scr = self.screen().geometry() if self.screen() else QGuiApplication.primaryScreen().geometry()
+        at_top = scr.contains(pos) and pos.y() - scr.y() <= 6
+        now = time.monotonic()
+        if not self._fs_shown:
+            if at_top:
+                bar.adjustSize()
+                w = min(scr.width() - 40, max(bar.sizeHint().width(), 900))
+                bar.setGeometry(scr.x() + (scr.width() - w) // 2, scr.y() + 8, w, bar.sizeHint().height())
+                bar.show()
+                bar.raise_()
+                self._fs_shown, self._fs_leave = True, now
+            return
+        g = bar.geometry().adjusted(-12, -12, 12, 24)
+        busy = bool(QApplication.mouseButtons()) or QApplication.activePopupWidget() is not None
+        if at_top or g.contains(pos) or busy:
+            self._fs_leave = now
+        elif now - self._fs_leave > 0.7:
+            bar.hide()
+            self._fs_shown = False
 
     def _save_cfg(self):
         try:

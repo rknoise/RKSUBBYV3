@@ -2,7 +2,7 @@
 
 # rksubby V3 – PC/Xbox/PS5-rögzítő élő magyar felirattal
 
-> **English summary:** rksubby V3 is a lightweight, RECentral-style capture app for the Xbox (or any HDMI source) — and now for PC games and apps on the Windows desktop too — with live Hungarian subtitles. It shows the capture card's picture in its own window at up to **1080p120**, rendered on the GPU with almost no CPU load, records it with **NVENC** (HEVC or H.264 + AAC, crash-safe MP4) at the exact resolution and frame rate of the incoming signal, and turns English speech into Hungarian subtitles on the fly: Silero VAD + faster-whisper on the GPU, translated by DeepL, a local AI (Ollama) or Google. Subtitles are drawn on the picture, saved next to each recording as `.srt`, and can be burned into an exported copy. A source switch selects the capture card or a Windows monitor (DXGI Desktop Duplication + WASAPI loopback audio; subtitles appear in a click-through on-screen bar), and an automatic mode falls back to the desktop when the console is off. **New in 3.2:** a built-in **game-subtitle reader** — it reads the English subtitles the game itself draws (OCR, on the CPU) and translates them as soon as they appear on screen; speech recognition stays on as the secondary source and is skipped wherever an on-screen subtitle already covers the speech. The live subtitler also got a supervisor that restarts it if it ever stops and re-opens a silent capture-card audio input. New in 3.2.1: no capture card? Use Xbox Remote Play or PS Remote Play on the PC and record the desktop (one-click preset in Settings). Also, when several sentences are on screen at once, the older one fades and disappears quickly while the newest stays bright at the usual spot, so you never lose your place (optional). Everything is configured behind a single gear button. The all-in-one installer contains everything, including the CUDA libraries and the speech model; only the capture card driver is not included.
+> **English summary:** rksubby V3 is a lightweight, RECentral-style capture app for the Xbox (or any HDMI source) — and now for PC games and apps on the Windows desktop too — with live Hungarian subtitles. It shows the capture card's picture in its own window at up to **1080p120**, rendered on the GPU with almost no CPU load, records it with **NVENC** (HEVC or H.264 + AAC, crash-safe MP4) at the exact resolution and frame rate of the incoming signal, and turns English speech into Hungarian subtitles on the fly: Silero VAD + faster-whisper on the GPU, translated by DeepL, a local AI (Ollama) or Google. Subtitles are drawn on the picture, saved next to each recording as `.srt`, and can be burned into an exported copy. A source switch selects the capture card or a Windows monitor (DXGI Desktop Duplication + WASAPI loopback audio; subtitles appear in a click-through on-screen bar), and an automatic mode falls back to the desktop when the console is off. **New in 3.2:** a built-in **game-subtitle reader** — it reads the English subtitles the game itself draws (OCR, on the CPU) and translates them as soon as they appear on screen; speech recognition stays on as the secondary source and is skipped wherever an on-screen subtitle already covers the speech. The live subtitler also got a supervisor that restarts it if it ever stops and re-opens a silent capture-card audio input. New in 3.2.2: optional black-box cover that places the Hungarian subtitle exactly over the on-screen English one, speaker names and licence plates are no longer read as subtitles, and the control bar slides in at the top edge in full screen. New in 3.2.1: no capture card? Use Xbox Remote Play or PS Remote Play on the PC and record the desktop (one-click preset in Settings). Also, when several sentences are on screen at once, the older one fades and disappears quickly while the newest stays bright at the usual spot, so you never lose your place (optional). Everything is configured behind a single gear button. The all-in-one installer contains everything, including the CUDA libraries and the speech model; only the capture card driver is not included.
 
 Az rksubby V3 már nem csak feliratoz: **a capture kártya vagy desktop teljes jelét kezeli**. Mutatja pl az Xbox, Playstation képét 120 Hz-en,  felveszi, és közben élőben magyar feliratot ír az angol beszédhez. Egy kattintással **a PC-n futó játékra, programra vagy videóra** is átállítható (Windows asztal), és **capture kártya nélkül** is használható: az Xbox vagy PlayStation távoli játékának ablakát rögzíti (lásd lent). A RECentral, az OBS és a régi rksubbyV2 helyett egyetlen program.
 
@@ -26,6 +26,12 @@ Az rksubby **3.2** már nem csak hallás után feliratoz. Ha a képernyő alsó,
 **Új a 3.2.1-ben: könnyebb olvasás hosszú monológnál.** Ha egyszerre két vagy több mondat látszik, az új mondat az alsó helyen marad élesen (oda nézel), a régi pedig felette elhalványul, és röviddel utána eltűnik. Így nem vész el a fonal. A Beállítások › Felirat oldalon ki-be kapcsolható.
 
 <p align="center"><img src="docs/rksubby_v3_2_1_halvanyodo.jpg" alt="rksubby 3.2.1: a régi mondat halványan felül, az új mondat élesen alul" width="100%"></p>
+
+**Új a 3.2.2-ben.**
+- **Az angol felirat letakarható:** a program megméri, hol látszik az angol felirat a képen, és ugyanoda fekete háttérrel, sárga betűvel teszi a magyart, követve a helyét. Beállítások › Felirat › „Az angol felirat letakarása…” (felirat-OCR kell hozzá, alapból ki van kapcsolva).
+- **Nem kerül be a beszélő neve és a rendszám:** a név (pl. „BOO B1E”) és a feliratól külön álló szöveg már nem lesz felirat.
+- **Kezelősáv teljes képernyőn:** húzd az egeret a képernyő tetejére, és előjön a felvétel, a felirat és a hangerő gombja, nem kell kilépned a teljes képernyőből.
+- **Képfolyam-diagnosztika:** ha a kép néha megakad, vidd az egeret az alsó sávban a „fps” feliratra: megmutatja, hogy a jelből (Xbox / HDMI / kártya) hiányoznak-e képkockák, vagy a gépen / a programban akad meg valami. A részletek a naplóba is kerülnek.
 <p align="center"><sub>Két mondat egyszerre: felül halványan a régi (már olvasott) mondat, alul élesen az új. Röviddel utána a régi eltűnik.</sub></p>
 
 ## Újdonságok a V3-ban
@@ -54,16 +60,33 @@ Az rksubby **3.2** már nem csak hallás után feliratoz. Ha a képernyő alsó,
 
 ## Letöltés és telepítés
 
-1. Töltsd le a **[Releases](https://github.com/rknoise/RKSUBBYV3/releases)** oldalról **mind a három fájlt** ugyanabba a mappába:
-   - `rksubby_V3_Setup.exe`
-   - `rksubby_V3_Setup-1.bin`
-   - `rksubby_V3_Setup-2.bin`
+> ## ⚠️ MIND A 3 FÁJLT LE KELL TÖLTENED!!!
+> **❗❗❗ A telepítő 3 részből áll. Ha akár egyet is kihagysz, a telepítés hibával leáll! ❗❗❗**
+
+1. **Töltsd le MIND A HÁROM fájlt** a **[Releases](https://github.com/rknoise/RKSUBBYV3/releases)** oldalról!!!
+   - **`rksubby_V3_Setup.exe`**
+   - **`rksubby_V3_Setup-1.bin`**
+   - **`rksubby_V3_Setup-2.bin`**
 
    A telepítő a modellel együtt ~2,4 GB, a GitHub viszont fájlonként legfeljebb 2 GB-ot enged, ezért több részből áll.
-2. Futtasd a `rksubby_V3_Setup.exe`-t. Kb. 4 GB helyet foglal, rendszergazdai jog nem kell.
-3. Indítsd az asztali **rksubby V3** ikonnal.
+2. **Mindhármat UGYANABBA a mappába told**, a nevüket ne változtasd meg!!!
+3. Futtasd a **`rksubby_V3_Setup.exe`**-t. Rendszergazdai jog nem kell.
+4. Indítsd az asztali **rksubby V3** ikonnal.
 
 Minden benne van, a beszédfelismerő modell (distil-large-v3) is: a telepítés után semmit nem kell letölteni. Más modellt (pl. large-v3-turbo) a program első használatkor tölt le. A régi V2 beállításait (DeepL-kulcs, játékprofil, felirat stílusa) a V3 magától átveszi, mert ugyanabban a mappában vannak: `%USERPROFILE%\.rksubby`.
+
+### Rendszerkövetelmények
+
+| | Minimum | Ajánlott |
+|---|---|---|
+| **Windows** | Windows 10 (64 bites) | Windows 11 |
+| **Videókártya** | nélküle is elindul (lassabb beszédfelismerés a processzoron) | NVIDIA GeForce GTX 10xx vagy újabb (NVENC felvétel, gyors beszédfelismerés), 8 GB videómemóriával |
+| **Processzor** | 4 mag | 6 mag / 12 szál vagy több (pl. Ryzen 5 2600 vagy erősebb) |
+| **Memória** | 8 GB | 16 GB |
+| **Szabad hely** | kb. 10 GB (a letöltött részek ~2,4 GB + a telepített program) | SSD |
+| **Internet** | a fordításhoz (DeepL vagy Google); helyi Ollama modellel nélküle is megy | |
+
+**A kép és hang forrása (az egyikre szükség van):** capture kártya illesztőprogrammal, vagy capture kártya nélkül az Xbox alkalmazás (távoli játék) / PS Remote Play a PC-n.
 
 **Amit a telepítő nem tud feltenni:** a capture kártya illesztőprogramját (pl. AVerMedia GC573 a gyártó oldaláról). Ha nem találja a kártyát, a telepítő szól.
 

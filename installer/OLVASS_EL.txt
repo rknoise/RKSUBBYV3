@@ -43,6 +43,16 @@ CAPTURE KÁRTYA NÉLKÜL: XBOX / PLAYSTATION TÁVOLI JÁTÉKKAL – új a 3.2.1-
      távoli játék ablaka látszik. Egy monitornál tedd az alkalmazást teljes képernyőre (a felirat-sáv a képernyő alján látszik).
   Korlát: a távoli játék kb. 1080p / 60 fps, tömörített képpel és nagyobb késéssel, mint a capture kártya.
 
+ÚJ A 3.2.2-BEN
+  • Az angol felirat letakarása (opció): a program megméri, hol látszik az angol felirat a képen, és ugyanoda
+    fekete háttérrel, sárga betűvel teszi a magyart, követve a helyét. Beállítások › Felirat › „Az angol
+    felirat letakarása…”. Felirat-OCR (F6) kell hozzá. Alapból ki van kapcsolva.
+  • A beszélő neve (pl. „BOO B1E”) és a feliratól külön álló szöveg (autó rendszáma, tábla) már nem kerül
+    be a feliratba, és nem fordítódik le.
+  • Teljes képernyőn a kezelősáv (felvétel, hangerő, stb.) előjön, ha az egeret a képernyő tetejére húzod.
+  • Képfolyam-diagnosztika: ha a kép néha megakad, vidd az egeret az alsó sáv „fps” feliratára. Megmutatja,
+    hogy a jelből (Xbox / HDMI / kártya) hiányoznak-e képkockák, vagy a gépen / a programban akad meg valami.
+
 TÖBB MONDAT EGYSZERRE – új a 3.2.1-ben
   Ha egyszerre két vagy több mondat látszik (hosszú monológ), az új mondat az alsó helyen, élesen jelenik meg
   (oda nézel), a régi pedig felette halványan látszik, és kb. 1,4 másodperc múlva eltűnik, hogy ne veszítsd el

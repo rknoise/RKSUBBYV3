@@ -791,3 +791,68 @@ class RealOcrTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeparateTextFilterTests(unittest.TestCase):
+    def test_plate_above_subtitle_is_dropped(self):
+        from subby.subocr import Box, assemble
+        bx = [Box("BOO B1E", .9, 855, 894, 945, 922), Box("Honk the horn", .95, 840, 1022, 1020, 1046)]
+        self.assertEqual(assemble(bx).text, "Honk the horn")
+
+    def test_two_line_subtitle_kept(self):
+        from subby.subocr import Box, assemble
+        bx = [Box("first line here", .9, 100, 900, 500, 930), Box("second line", .9, 100, 934, 400, 964)]
+        self.assertEqual(assemble(bx).text, "first line here second line")
+
+
+class NameLabelTests(unittest.TestCase):
+    def test_speaker_name_alone_is_not_a_line(self):
+        from subby.subocr import Box, assemble
+        r = assemble([Box("BOO B1E", .95, 860, 990, 1005, 1022)])
+        self.assertEqual(r.text, "")
+
+    def test_speaker_name_dropped_from_sentence(self):
+        from subby.subocr import Box, assemble
+        bx = [Box("BOOB1E", .95, 860, 990, 1005, 1022), Box("Nice job, moron!", .95, 800, 1024, 1060, 1050)]
+        self.assertEqual(assemble(bx).text, "Nice job, moron!")
+
+    def test_shout_with_punctuation_kept(self):
+        from subby.subocr import Box, assemble
+        self.assertEqual(assemble([Box("NO!", .95, 860, 990, 1005, 1022)]).text, "NO!")
+
+
+class CoverGeometryTests(unittest.TestCase):
+    def test_bbox_includes_name_row_and_text(self):
+        from subby.subocr import Box, assemble
+        bx = [Box("BOO B1E", .95, 860, 990, 1005, 1022), Box("Honk the horn", .95, 840, 1024, 1020, 1050)]
+        rd = assemble(bx)
+        self.assertEqual(rd.text, "Honk the horn")
+        self.assertEqual(rd.bbox, (840, 990, 1020, 1050))
+        self.assertGreater(rd.row_h, 20)
+
+    def test_ocr_reports_rect_in_frame_fractions(self):
+        import numpy as np
+        from subby import subocr as so
+
+        class Cfg:
+            subocr_mode = "auto"
+            subocr_min_conf = 0.6
+            subocr_static_s = 14.0
+            subocr_fps = 4
+
+        class Back:
+            def read(self, g):
+                return [so.Box("Honk the horn", .95, 100, 20, 300, 50)]
+
+        got = []
+        fu = so.Fusion(Cfg())
+        oc = so.SubtitleOcr(Cfg(), fu, lambda ref: None, log=lambda *a: None, backend_factory=lambda: Back())
+        oc.backend = Back()
+        oc.on_geom = got.append
+        oc._process(1.0, np.zeros((100, 400), np.uint8), (200, 800, 1000, 1000))
+        x0, y0, x1, y1, rh = got[-1]
+        self.assertAlmostEqual(x0, 0.3)
+        self.assertAlmostEqual(y0, 0.82)
+        self.assertAlmostEqual(x1, 0.5)
+        self.assertAlmostEqual(y1, 0.85)
+        self.assertAlmostEqual(rh, 0.03)

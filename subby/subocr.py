@@ -306,6 +306,21 @@ class Reading:
     lines: list = field(default_factory=list)   # [(sor, biztonság)] a teszt-kiíráshoz
     raw: str = ""
     why: str = ""                  # ha elutasítottuk: miért
+    bbox: tuple = None             # (x0, y0, x1, y1) a leolvasott felirat-blokk a képrészleten (név-sorral együtt)
+    row_h: float = 0.0             # a legmagasabb szövegsor magassága (képpont)
+
+
+def name_like(txt: str) -> bool:
+    """Beszélő neve / rendszám / felirat-címke: rövid, csupa nagybetűs, nincs benne mondatvégi írásjel
+    (pl. „BOO B1E”). A beszélt mondat kisbetűt vagy írásjelet tartalmaz, ezért az nem számít névnek."""
+    t = (txt or "").strip()
+    if not t or len(t) > 24 or len(t.split()) > 3:
+        return False
+    if any(ch.islower() for ch in t):
+        return False
+    if t[-1] in ".!?,…:;\"'":
+        return False
+    return sum(ch.isalnum() for ch in t) >= 2
 
 
 def assemble(boxes, min_conf=0.6, min_h=10) -> Reading:
@@ -324,6 +339,25 @@ def assemble(boxes, min_conf=0.6, min_h=10) -> Reading:
             r["h"] = max(r["h"], h)
         else:
             rows.append({"yc": yc, "h": h, "items": [b]})
+    # Csak az összefüggő, legalsó szövegblokk felirat: a tőle külön álló szöveg (autó rendszáma, matrica, tábla)
+    # nem része a feliratnak. Alulról felfelé addig tartjuk a sorokat, amíg a közük szokásos sorköz.
+    keep = [rows[-1]]
+    for r in reversed(rows[:-1]):
+        below = keep[-1]
+        if below["yc"] - r["yc"] <= 2.2 * max(r["h"], below["h"]):
+            keep.append(r)
+        else:
+            break
+    rows = list(reversed(keep))
+    allb = [i for r in rows for i in r["items"]]
+    bbox = (min(i.x0 for i in allb), min(i.y0 for i in allb), max(i.x1 for i in allb), max(i.y1 for i in allb))
+    row_h = max(r["h"] for r in rows)
+    # a beszélő neve (és a rendszám-szerű, csupa nagybetűs címke) nem fordítandó mondat: elhagyjuk
+    def _row_txt(r):
+        return " ".join(i.text.strip() for i in sorted(r["items"], key=lambda b: b.x0))
+    rows = [r for r in rows if not name_like(_row_txt(r))]
+    if not rows:
+        return Reading(why="csak név/címke látszik (nem beszéd)")
     lines, num, den = [], 0.0, 0
     for r in rows:
         items = sorted(r["items"], key=lambda b: b.x0)
@@ -334,7 +368,7 @@ def assemble(boxes, min_conf=0.6, min_h=10) -> Reading:
         num += c * w
         den += w
     raw = " ".join(t for t, _ in lines)
-    return Reading(text=normalize_text(raw), conf=num / max(1, den), lines=lines, raw=raw)
+    return Reading(text=normalize_text(raw), conf=num / max(1, den), lines=lines, raw=raw, bbox=bbox, row_h=row_h)
 
 
 class RapidOcrBackend:
@@ -600,6 +634,7 @@ class SubtitleOcr:
         self.backend = None
         self.error = ""
         self.roi = None
+        self.on_geom = None            # fn(rect | None): a leolvasott felirat helye (a képkocka 0..1 arányában)
         self._job = None
         self._working = False
         self._next_offer = 0.0
@@ -659,11 +694,12 @@ class SubtitleOcr:
             return
         self._next_offer = now + self.interval()
         try:
-            crop = luma_crop(frame, roi_pixels(roi, frame.width, frame.height))
+            box = roi_pixels(roi, frame.width, frame.height)
+            crop = luma_crop(frame, box)
         except Exception as e:                       # szokatlan képformátum: ne dőljön össze a video szál
             self.error = f"képformátum: {e}"
             return
-        self._job = (now, crop)
+        self._job = (now, crop, (box[0], box[1], frame.width, frame.height))
         self._ev.set()
 
     def offer_gray(self, gray, t=None):
@@ -713,7 +749,15 @@ class SubtitleOcr:
         self.log(f"[felirat-olvasó] {self.error}")
         return False
 
-    def _process(self, t, gray):
+    def _report_geom(self, rect):
+        cb = self.on_geom
+        if cb is not None:
+            try:
+                cb(rect)
+            except Exception:
+                pass
+
+    def _process(self, t, gray, geom=None):
         t0 = time.perf_counter()
         try:
             rd = assemble(self.backend.read(gray), self._min_conf())
@@ -741,6 +785,13 @@ class SubtitleOcr:
         else:
             self.last_why = rd.why
         self.last_text = text
+        rect = None
+        if text and geom and rd.bbox:
+            gx, gy, fw, fh = geom
+            bx0, by0, bx1, by1 = rd.bbox
+            rect = tuple(min(1.0, max(0.0, v)) for v in (
+                (gx + bx0) / fw, (gy + by0) / fh, (gx + bx1) / fw, (gy + by1) / fh, rd.row_h / fh))
+        self._report_geom(rect)
         self.tracker.static_s = self._cfg_float("subocr_static_s", 14.0, 6.0, 120.0)
         self._dispatch(self.tracker.feed(t, text, conf), t)
 
